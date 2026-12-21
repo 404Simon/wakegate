@@ -30,3 +30,11 @@ expect_used = "deny"
 lto = true
 strip = true
 codegen-units = 1
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = "s"
+strip = "debuginfo"
