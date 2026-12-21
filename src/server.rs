@@ -1,4 +1,5 @@
 use std::fs;
+use std::future::ready;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::os::unix::fs::OpenOptionsExt;
@@ -64,25 +65,26 @@ impl server::Server for WakeGate {
 impl server::Handler for Connection {
     type Error = russh::Error;
 
-    async fn auth_publickey(
+    fn auth_publickey(
         &mut self,
         user: &str,
         key: VerifiedPublicKey<'_>,
-    ) -> Result<Auth, Self::Error> {
+    ) -> impl Future<Output = Result<Auth, Self::Error>> + Send {
         let fingerprint = key.public_key.fingerprint(HashAlg::Sha256);
         let matched = self
             .config
             .keys
             .iter()
             .find(|(_, allowed)| allowed.key.key_data() == key.public_key.key_data());
-        if let Some((name, _)) = matched {
+        let auth = if let Some((name, _)) = matched {
             self.key = Some(name.clone());
             tracing::info!(%user, key = %name, "auth succeeded");
-            Ok(Auth::Accept)
+            Auth::Accept
         } else {
             tracing::warn!(%user, %fingerprint, "auth failed");
-            Ok(Auth::reject())
-        }
+            Auth::reject()
+        };
+        ready(Ok(auth))
     }
 
     async fn channel_open_session(
@@ -96,7 +98,7 @@ impl server::Handler for Connection {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn pty_request(
+    fn pty_request(
         &mut self,
         channel: ChannelId,
         _term: &str,
@@ -106,18 +108,20 @@ impl server::Handler for Connection {
         _pix_height: u32,
         _modes: &[(russh::Pty, u32)],
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_failure(channel)?;
-        Ok(())
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        ready(session.channel_failure(channel))
     }
 
-    async fn shell_request(
+    fn shell_request(
         &mut self,
         channel: ChannelId,
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_success(channel)?;
-        finish(channel, HELP, 1, session)
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        ready(
+            session
+                .channel_success(channel)
+                .and_then(|()| finish(channel, HELP, 1, session)),
+        )
     }
 
     async fn exec_request(
@@ -139,28 +143,26 @@ impl server::Handler for Connection {
         finish(channel, &output, status, session)
     }
 
-    async fn subsystem_request(
+    fn subsystem_request(
         &mut self,
         channel: ChannelId,
         _name: &str,
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_failure(channel)?;
-        Ok(())
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        ready(session.channel_failure(channel))
     }
 
-    async fn env_request(
+    fn env_request(
         &mut self,
         channel: ChannelId,
         _variable_name: &str,
         _variable_value: &str,
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_failure(channel)?;
-        Ok(())
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        ready(session.channel_failure(channel))
     }
 
-    async fn x11_request(
+    fn x11_request(
         &mut self,
         channel: ChannelId,
         _single_connection: bool,
@@ -168,17 +170,16 @@ impl server::Handler for Connection {
         _x11_auth_cookie: &str,
         _x11_screen_number: u32,
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_failure(channel)?;
-        Ok(())
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        ready(session.channel_failure(channel))
     }
 
-    async fn agent_request(
+    fn agent_request(
         &mut self,
         _channel: ChannelId,
         _session: &mut Session,
-    ) -> Result<bool, Self::Error> {
-        Ok(false)
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        ready(Ok(false))
     }
 }
 

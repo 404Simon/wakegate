@@ -50,7 +50,7 @@ impl fmt::Display for Mac {
 #[must_use]
 pub fn magic_packet(mac: Mac) -> [u8; 102] {
     let mut packet = [0xff; 102];
-    for chunk in packet[6..].chunks_exact_mut(6) {
+    for chunk in packet[6..].as_chunks_mut::<6>().0 {
         chunk.copy_from_slice(&mac.0);
     }
     packet
@@ -94,9 +94,8 @@ mod tests {
     fn builds_magic_packet() {
         let mac = "f0:2f:74:30:18:6d".parse::<Mac>().unwrap();
         let packet = magic_packet(mac);
-        assert_eq!(packet.len(), 102);
         assert_eq!(packet[..6], [0xff; 6]);
-        let repeats: Vec<&[u8]> = packet[6..].chunks_exact(6).collect();
+        let repeats = packet[6..].as_chunks::<6>().0;
         assert_eq!(repeats.len(), 16);
         for chunk in repeats {
             assert_eq!(chunk, &mac.0);
